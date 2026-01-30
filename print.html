@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Excel 模板填充工具（防换行优化版）</title>
+
+  <!-- Bootstrap -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"/>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet"/>
+
+  <!-- ExcelJS -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+
+  <!-- jsPDF + html2canvas -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <style>
+    /* 界面样式保持不变，核心改动在JS逻辑 */
+    :root{
+      --primary:#4f46e5; --primary2:#7c3aed; --bg1:#f0f4ff; --bg2:#e0e7ff; --bg3:#fdf4ff;
+      --gray50:#f9fafb; --gray100:#f3f4f6; --gray200:#e5e7eb; --gray300:#d1d5db;
+      --gray500:#6b7280; --gray700:#374151; --gray900:#111827;
+      --shadow:0 6px 18px rgba(0,0,0,.08); --shadow2:0 12px 28px rgba(0,0,0,.12);
+    }
+    body{ background: linear-gradient(135deg, var(--bg1) 0%, var(--bg2) 50%, var(--bg3) 100%); min-height: 100vh; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; }
+    .wrap{ max-width: 1150px; margin: 0 auto; padding: 1.5rem; }
+    .hero{ color:#fff; background: linear-gradient(135deg, var(--primary) 0%, var(--primary2) 100%); border-radius: 18px; padding: 1.6rem; box-shadow: var(--shadow2); margin-bottom: 1rem; }
+    .hero h1{ font-size: 1.4rem; font-weight: 800; margin-bottom: .35rem; }
+    .hero code{ background: rgba(255,255,255,.18); padding: .1rem .35rem; border-radius: .35rem; }
+    .cardx{ border: 0; border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; background: #fff; margin: 1rem 0; }
+    .cardx-h{ display:flex; align-items:center; gap:.75rem; padding: .95rem 1.25rem; background: linear-gradient(90deg, var(--gray50) 0%, #fff 100%); border-bottom: 1px solid var(--gray100); }
+    .badge-step{ width: 32px; height: 32px; border-radius: 10px; display:flex; align-items:center; justify-content:center; background: linear-gradient(135deg, var(--primary) 0%, #818cf8 100%); color:#fff; font-weight: 800; }
+    .cardx-title{ margin:0; font-size: 1rem; font-weight: 700; color: var(--gray900); }
+    .cardx-b{ padding: 1.25rem; }
+    .drop{ border: 2px dashed var(--gray300); border-radius: 14px; background: var(--gray50); padding: 2rem 1.25rem; text-align:center; cursor:pointer; transition: .2s; }
+    .drop:hover,.drop.dragover{ border-color: var(--primary); background: #eef2ff; }
+    .drop.has-file{ border-color: #10b981; background: #ecfdf5; }
+    .drop .icon{ width: 52px;height:52px;border-radius: 999px; margin:0 auto .8rem auto; display:flex;align-items:center;justify-content:center; color:#fff;font-size: 1.4rem; background: linear-gradient(135deg, #818cf8 0%, var(--primary) 100%); }
+    .drop.has-file .icon{ background: linear-gradient(135deg, #34d399 0%, #10b981 100%); }
+    .file-pill{ display:inline-flex; align-items:center; gap:.5rem; padding:.35rem .75rem; border-radius: 999px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.06); margin-top: .85rem; font-size: .86rem; color: var(--gray700); }
+    .placeholder{ padding: 2.2rem 1rem; text-align:center; color: var(--gray500); }
+    .placeholder i{ font-size: 2.2rem; opacity:.35; display:block; margin-bottom: .6rem; }
+    .controls{ display:flex; flex-wrap: wrap; gap:.75rem; align-items: flex-start; justify-content: space-between; margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--gray200); }
+    .pattern{ display:flex; align-items:center; border:1px solid var(--gray200); background: var(--gray50); border-radius: 10px; overflow:hidden; min-width: 320px; }
+    .pattern span{ background: var(--gray100); border-right:1px solid var(--gray200); color: var(--gray700); padding:.45rem .65rem; font-size: .78rem; white-space: nowrap; }
+    .pattern input{ border:0; outline:none; background: transparent; padding:.45rem .65rem; width: 100%; font-size: .88rem; }
+    .pattern:focus-within{ border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,.1); }
+    .tablewrap{ border:1px solid var(--gray200); border-radius: 12px; overflow:auto; }
+    table.batch{ width: 100%; margin:0; font-size: .88rem; }
+    table.batch thead{ background: var(--gray50); }
+    table.batch th, table.batch td{ border-bottom: 1px solid var(--gray100); padding: .6rem .6rem; white-space: nowrap; vertical-align: middle; }
+    table.batch th{ font-weight: 700; color: var(--gray700); }
+    table.batch input{ width: 100%; min-width: 90px; border: 1px solid var(--gray200); border-radius: 8px; padding: .4rem .55rem; outline:none; font-size: .88rem; }
+    table.batch input:focus{ border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+    .tag{ display:inline-block; margin-left: .4rem; padding:.08rem .35rem; border-radius: 6px; font-size: .72rem; background:#e0e7ff; color:#3730a3; font-family: monospace; }
+    .tag-num{ background:#fef3c7; color:#92400e; }
+    .actionbar{ position: sticky; bottom: 1rem; z-index: 10; background: #fff; border-radius: 16px; box-shadow: 0 -6px 26px rgba(0,0,0,.14); padding: 1rem 1.25rem; margin-top: 1.25rem; }
+    .actionbar .rowx{ display:flex; flex-wrap:wrap; gap: 1rem; align-items:center; justify-content: space-between; }
+    .status{ display:flex; align-items:center; gap:.65rem; min-width: 260px; flex:1; }
+    .status .sicon{ width: 40px; height: 40px; border-radius: 12px; display:flex; align-items:center; justify-content:center; font-size: 1.2rem; color: var(--gray700); background: var(--gray100); flex-shrink: 0; }
+    .status .stext{ font-size: .9rem; color: var(--gray700); }
+    .progressbox{ margin-top: .35rem; display:none; }
+    .progressbox.show{ display:block; }
+    .pbg{ height: 4px; background: var(--gray200); border-radius: 3px; overflow:hidden; }
+    .pfill{ height: 100%; width: 0%; background: linear-gradient(90deg, var(--primary), #818cf8); transition: width .25s ease; }
+    .format{ display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; }
+    .format .label{ font-size:.82rem; color: var(--gray500); }
+    .seg{ display:flex; padding: 3px; background: var(--gray100); border-radius: 12px; gap: 3px; }
+    .seg label{ cursor:pointer; display:flex; gap:.4rem; align-items:center; padding: .5rem .9rem; border-radius: 10px; font-size: .9rem; color: var(--gray700); user-select:none; }
+    .seg label.active{ background:#fff; box-shadow: 0 2px 10px rgba(0,0,0,.06); color: var(--gray900); }
+    .seg input{ display:none; }
+    .btn-main{ border:0; color:#fff; font-weight: 800; border-radius: 14px; padding: .85rem 1.4rem; background: linear-gradient(135deg, var(--primary) 0%, var(--primary2) 100%); box-shadow: 0 10px 22px rgba(79,70,229,.25); display:flex; gap:.6rem; align-items:center; }
+    .btn-main:disabled{ opacity:.55; box-shadow:none; }
+
+    /* PDF 隐藏渲染区 */
+    #pdfRenderArea{ position: fixed; left: -99999px; top: 0; background: #fff; z-index: -1; pointer-events: none; }
+
+    /* 
+       ★ 核心优化：表格样式
+       border-collapse: separate; 解决边框渲染问题
+       table-layout: fixed; 强制列宽
+    */
+    .excel-preview table{
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+      background: #fff;
+    }
+    .excel-preview td{
+      box-sizing: border-box;
+      /* ★ 优化：极小 padding，给文字腾空间，防止换行 */
+      padding: 1px 1px;
+      overflow: visible; 
+      background-clip: padding-box;
+    }
+    .excel-cell-inner{
+      display: block;
+      width: 100%;
+      /* 确保文字垂直居中 */
+      min-height: 1.1em; 
+    }
+
+    @media (max-width: 768px){
+      .wrap{ padding: 1rem; }
+      .pattern{ min-width: 100%; }
+      .btn-main{ width: 100%; justify-content:center; }
+      .format{ width: 100%; justify-content:center; }
+      .actionbar .rowx{ flex-direction: column; align-items: stretch; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <h1><i class="bi bi-file-earmark-spreadsheet me-2"></i>Excel 模板填充工具（防换行优化）</h1>
+      <p>
+        上传 .xlsx 模板，批量填充后导出 Excel 或 PDF。
+        <br />
+        <span style="opacity:.9">
+          <b>优化策略：</b>将 PDF 渲染宽度扩大 15%，防止浏览器提前换行；然后再将结果等比缩小到 A4 页面，确保内容完整、格式一致。
+        </span>
+      </p>
+    </div>
+
+    <!-- Step 1 -->
+    <div class="cardx">
+      <div class="cardx-h">
+        <div class="badge-step">1</div>
+        <h2 class="cardx-title">上传 Excel 模板（.xlsx）</h2>
+      </div>
+      <div class="cardx-b">
+        <div class="drop" id="uploadZone">
+          <div class="icon"><i class="bi bi-cloud-arrow-up"></i></div>
+          <div class="fw-bold text-dark">点击或拖拽上传模板文件</div>
+          <div class="text-muted small mt-1">
+            支持 <code>{{占位符}}</code>。
+          </div>
+          <input type="file" id="fileInput" class="d-none" accept=".xlsx" />
+          <div id="fileInfo"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 2 -->
+    <div class="cardx">
+      <div class="cardx-h">
+        <div class="badge-step">2</div>
+        <h2 class="cardx-title">填写占位符内容（每行生成 1 个文件）</h2>
+      </div>
+      <div class="cardx-b" id="formArea">
+        <div class="placeholder">
+          <i class="bi bi-inbox"></i>
+          请先上传 Excel 模板。
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Action -->
+    <div class="actionbar">
+      <div class="rowx">
+        <div class="status">
+          <div class="sicon" id="statusIcon"><i class="bi bi-hourglass"></i></div>
+          <div style="min-width:200px; flex:1;">
+            <div class="stext" id="statusText">等待上传模板...</div>
+            <div class="progressbox" id="progressBox">
+              <div class="pbg"><div class="pfill" id="progressFill"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="format">
+          <span class="label">导出格式：</span>
+          <div class="seg" id="formatSeg">
+            <label class="active" data-format="xlsx">
+              <input type="radio" name="exportFormat" value="xlsx" checked />
+              <i class="bi bi-file-earmark-excel text-success"></i> Excel
+            </label>
+            <label data-format="pdf">
+              <input type="radio" name="exportFormat" value="pdf" />
+              <i class="bi bi-file-earmark-pdf text-danger"></i> PDF
+            </label>
+            <label data-format="both">
+              <input type="radio" name="exportFormat" value="both" />
+              <i class="bi bi-files text-primary"></i> 两者
+            </label>
+          </div>
+        </div>
+
+        <button class="btn-main" id="generateBtn" disabled>
+          <i class="bi bi-download"></i>
+          生成并下载
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pdfRenderArea"></div>
+
+<script>
+let workbook = null;
+let placeholderKeys = [];
+let uploadedFileName = "";
+let templateArrayBuffer = null;
+
+const fileInput = document.getElementById("fileInput");
+const uploadZone = document.getElementById("uploadZone");
+const fileInfo = document.getElementById("fileInfo");
+const formArea = document.getElementById("formArea");
+const generateBtn = document.getElementById("generateBtn");
+const statusIcon = document.getElementById("statusIcon");
+const statusText = document.getElementById("statusText");
+const progressBox = document.getElementById("progressBox");
+const progressFill = document.getElementById("progressFill");
+const pdfRenderArea = document.getElementById("pdfRenderArea");
+const formatSeg = document.getElementById("formatSeg");
+const PLACEHOLDER_REGEX = /{{\s*([^{}]+?)\s*}}/g;
+
+/* UI Helpers */
+function setStatus(msg, type="idle"){
+  const map = {
+    idle: { icon: "bi-hourglass", bg: "#f3f4f6", color: "#374151" },
+    info: { icon: "bi-info-circle-fill", bg: "#dbeafe", color: "#2563eb" },
+    success: { icon: "bi-check-circle-fill", bg: "#dcfce7", color: "#16a34a" },
+    warning: { icon: "bi-exclamation-triangle-fill", bg: "#fef3c7", color: "#d97706" },
+    danger: { icon: "bi-x-circle-fill", bg: "#fee2e2", color: "#dc2626" },
+    loading: { icon: "bi-arrow-repeat", bg: "#e0e7ff", color: "#4f46e5" },
+  };
+  const s = map[type] || map.idle;
+  statusIcon.style.background = s.bg;
+  statusIcon.style.color = s.color;
+  statusIcon.innerHTML = `<i class="bi ${s.icon}"></i>`;
+  statusText.textContent = msg || "";
+}
+
+function setProgress(pct){
+  if (pct == null || pct < 0){
+    progressBox.classList.remove("show");
+    progressFill.style.width = "0%";
+    return;
+  }
+  progressBox.classList.add("show");
+  progressFill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+}
+
+/* Utils */
+function sanitizeForFileName(str){ return String(str||"").replace(/[\\/:*?"<>|]/g,"_").trim(); }
+function sanitizeForSheetName(str){ return String(str||"").replace(/[\\/?*\[\]:]/g,"_").trim().substring(0,31); }
+function escapeRegExp(s){ return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"); }
+function isAmountKey(k){ if(!k)return false; const l=k.toLowerCase(); return l.includes("金额")||l.includes("amount")||l.includes("price")||l.includes("单价")||l.includes("总价"); }
+
+function getCellText(value){
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  if (value instanceof Date) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth()+1).padStart(2,'0');
+    const d = String(value.getDate()).padStart(2,'0');
+    return `${y}-${m}-${d}`;
+  }
+  if (typeof value === "object"){
+    if (Array.isArray(value.richText)) return value.richText.map(p=>p.text||"").join("");
+    if (typeof value.text === "string") return value.text;
+    if (value.result !== undefined) return String(value.result);
+    if (value.error) return String(value.error);
+  }
+  return String(value);
+}
+
+function evalNamePattern(pattern, valuesMap, rowIndex){
+  if (!pattern) return "";
+  return pattern.replace(PLACEHOLDER_REGEX, (match, keyRaw) => {
+    const key = String(keyRaw||"").trim();
+    if (!key) return "";
+    if (["序号","index","rowindex"].includes(key.toLowerCase())) return String(rowIndex);
+    return valuesMap[key] ?? "";
+  });
+}
+
+function extractPlaceholderKeys(){
+  if (!workbook) return [];
+  const set = new Set();
+  workbook.eachSheet(ws => {
+    ws.eachRow(row => {
+      row.eachCell(cell => {
+        const t = getCellText(cell.value);
+        if (!t || !t.includes("{{")) return;
+        let m;
+        PLACEHOLDER_REGEX.lastIndex = 0;
+        while ((m = PLACEHOLDER_REGEX.exec(t)) !== null) {
+          const k = (m[1]||"").trim();
+          if (k) set.add(k);
+        }
+      });
+    });
+  });
+  return Array.from(set);
+}
+
+/* Form UI */
+function clearFormArea(msg){
+  formArea.innerHTML = `<div class="placeholder"><i class="bi bi-inbox"></i>${msg||"请先上传 Excel 模板。"}</div>`;
+}
+
+function addBatchRow(defaultValues={}){
+  const tbody = document.getElementById("batchTbody");
+  if (!tbody) return;
+  const tr = document.createElement("tr");
+  const rowIndex = tbody.rows.length + 1;
+  const th = document.createElement("th");
+  th.className = "text-center text-muted";
+  th.style.width = "40px";
+  th.textContent = rowIndex;
+  tr.appendChild(th);
+
+  placeholderKeys.forEach((key) => {
+    const td = document.createElement("td");
+    const input = document.createElement("input");
+    const amt = isAmountKey(key);
+    input.type = amt ? "number" : "text";
+    if (amt){ input.step = "0.01"; input.placeholder = "数字"; }
+    input.setAttribute("data-key", key);
+    input.value = defaultValues[key] ?? "";
+    td.appendChild(input);
+    tr.appendChild(td);
+  });
+
+  const tdOp = document.createElement("td");
+  tdOp.className = "text-center";
+  tdOp.style.width = "70px";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn btn-sm btn-outline-danger";
+  btn.innerHTML = `<i class="bi bi-trash"></i>`;
+  btn.addEventListener("click", () => {
+    tr.remove();
+    if (!tbody.querySelector("tr")) addBatchRow();
+    refreshBatchTableUI();
+  });
+  tdOp.appendChild(btn);
+  tr.appendChild(tdOp);
+  tbody.appendChild(tr);
+  refreshBatchTableUI();
+}
+
+function refreshBatchTableUI(){
+  const tbody = document.getElementById("batchTbody");
+  if (!tbody) return;
+  const trs = Array.from(tbody.querySelectorAll("tr"));
+  trs.forEach((tr, idx) => {
+    const th = tr.querySelector("th");
+    if (th) th.textContent = idx + 1;
+    const del = tr.querySelector("button.btn-outline-danger");
+    if (del) del.disabled = trs.length === 1;
+  });
+}
+
+function renderForm(keys){
+  if (!keys || keys.length === 0){
+    formArea.innerHTML = `<div class="alert alert-warning mb-0"><i class="bi bi-exclamation-triangle me-2"></i>未在模板中找到 <code>{{key}}</code> 占位符。</div>`;
+    generateBtn.disabled = true;
+    return;
+  }
+  const head = `<div class="text-muted small mb-2">已识别 <b>${keys.length}</b> 个占位符。</div>`;
+  const controls = `
+    <div class="controls">
+      <div class="controls-left">
+        <button type="button" class="btn btn-sm btn-outline-primary" id="addRowBtn"><i class="bi bi-plus-lg me-1"></i>新增一行</button>
+      </div>
+      <div class="controls-right">
+        <div class="pattern"><span>文件名</span><input id="fileNamePattern" type="text" placeholder="例：发票_{{日期}}" /></div>
+        <div class="pattern"><span>工作表</span><input id="sheetNamePattern" type="text" placeholder="例：{{日期}}" /></div>
+      </div>
+    </div>`;
+  const thead = `<thead><tr><th style="width:40px">#</th>${keys.map(k=>(`<th>${k}<span class="tag">{{${k}}}</span></th>`)).join("")}<th style="width:70px">操作</th></tr></thead>`;
+  formArea.innerHTML = `${head}${controls}<div class="tablewrap"><table class="batch table batch">${thead}<tbody id="batchTbody"></tbody></table></div>`;
+  document.getElementById("addRowBtn").addEventListener("click", () => addBatchRow());
+  addBatchRow();
+  generateBtn.disabled = false;
+}
+
+function fillPlaceholdersInWorkbook(wb, valuesMap){
+  if (!placeholderKeys.length) return;
+  wb.eachSheet(ws => {
+    ws.eachRow(row => {
+      row.eachCell(cell => {
+        const originalText = getCellText(cell.value);
+        if (!originalText || !originalText.includes("{{")) return;
+        let newText = originalText;
+        let numberToSet = null;
+        for (const key of placeholderKeys){
+          const userVal = valuesMap[key] ?? "";
+          const patternBase = "{{\\s*" + escapeRegExp(key) + "\\s*}}";
+          const patternAny = new RegExp(patternBase, "g");
+          if (!patternAny.test(newText)) continue;
+          const patternOnly = new RegExp("^\\s*" + patternBase + "\\s*$");
+          if (patternOnly.test(originalText) && isAmountKey(key)){
+            const num = parseFloat(String(userVal).replace(/,/g,""));
+            if (!Number.isNaN(num)){ numberToSet = num; break; }
+          }
+          newText = newText.replace(patternAny, userVal);
+        }
+        if (numberToSet !== null) cell.value = numberToSet;
+        else if (newText !== originalText) cell.value = newText;
+      });
+    });
+  });
+}
+
+/* =================================================================
+   ★ 核心优化部分：PDF 渲染逻辑
+   1. 列宽计算系数加大
+   2. Padding 减小
+   3. 换行策略严格化
+================================================================= */
+
+/* 1. 列宽换算：★ 系数改为 8.2 (比标准 7 大)，给足余量防止换行 */
+function excelColWidthToPx(w){
+  const width = (w == null ? 8.43 : w);
+  // 原来是 *7+5，现在改为 *8.2+5，人为拉宽表格
+  return Math.floor(width * 8.2 + 5);
+}
+
+function pointsToPx(pt){
+  const p = (pt == null ? 15 : pt);
+  return Math.ceil(p * 96 / 72);
+}
+
+/* 颜色/边框处理 */
+function argbToHex(argb){
+  if (!argb) return null;
+  if (typeof argb === "string"){
+    if (argb.length===8) return "#"+argb.substring(2);
+    if (argb.length===6) return "#"+argb;
+  }
+  return null;
+}
+function applyTint(hexColor, tint){
+  const hex = hexColor.replace("#","");
+  let r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16), b = parseInt(hex.slice(4,6),16);
+  if (tint < 0){
+    r = Math.round(r*(1+tint)); g = Math.round(g*(1+tint)); b = Math.round(b*(1+tint));
+  } else {
+    r = Math.round(r+(255-r)*tint); g = Math.round(g+(255-g)*tint); b = Math.round(b+(255-b)*tint);
+  }
+  return `#${r.toString(16).padStart(2,"0")}${g.toString(16).padStart(2,"0")}${b.toString(16).padStart(2,"0")}`;
+}
+function getColor(c, def=null){
+  if(!c) return def;
+  if(c.argb) return argbToHex(c.argb)||def;
+  if(c.theme!==undefined){
+    const themes=["#FFFFFF","#000000","#EEECE1","#1F497D","#4F81BD","#C0504D","#9BBB59","#8064A2","#4BACC6","#F79646"];
+    let base=themes[c.theme]||"#000000";
+    if(c.tint&&c.tint!==0) base=applyTint(base,c.tint);
+    return base;
+  }
+  if(c.indexed!==undefined){
+    const idx=["#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF"];
+    return idx[c.indexed]||def;
+  }
+  return def;
+}
+function getBorderStyle(b){
+  if(!b||!b.style) return "none";
+  const c=getColor(b.color,"#000000");
+  const m={hair:"0.5px solid",thin:"1px solid",dotted:"1px dotted",dashed:"1px dashed",medium:"2px solid",thick:"3px solid",double:"3px double"};
+  return `${m[b.style]||"1px solid"} ${c}`;
+}
+
+/* 2. 样式计算：严格 WrapText + 行高控制 */
+function getCellStyles(cell){
+  const s = {
+    fontFamily: 'Calibri, "Microsoft YaHei", "SimSun", Arial, sans-serif',
+    fontSize: "11pt",
+    fontWeight: "normal",
+    fontStyle: "normal",
+    textDecoration: "none",
+    color: "#000000",
+    backgroundColor: "transparent",
+    textAlign: "left",
+    verticalAlign: "middle",
+    borderTop: "none", borderRight: "none", borderBottom: "none", borderLeft: "none",
+    
+    // 默认绝不换行
+    whiteSpace: "nowrap",
+    overflowWrap: "normal",
+    wordBreak: "normal",
+    
+    // ★ 稍微紧凑的行高
+    lineHeight: "1.15",
+    // ★ 极小 padding (配合CSS中的 padding:1px)
+    padding: "0 1px",
+  };
+
+  if (!cell) return s;
+
+  const font = cell.font;
+  if (font){
+    if (font.name) s.fontFamily = `"${font.name}", Calibri, "Microsoft YaHei", sans-serif`;
+    if (font.size) s.fontSize = font.size + "pt";
+    if (font.bold) s.fontWeight = "bold";
+    if (font.italic) s.fontStyle = "italic";
+    if (font.underline) s.textDecoration = "underline";
+    if (font.strike) s.textDecoration = "line-through";
+    const fc = getColor(font.color);
+    if (fc) s.color = fc;
+  }
+  const fill = cell.fill;
+  if (fill && fill.type === "pattern"){
+    const bg = getColor(fill.fgColor);
+    if (bg) s.backgroundColor = bg;
+  }
+  const a = cell.alignment;
+  if (a){
+    const hMap = { left:"left", center:"center", right:"right", justify:"justify" };
+    const vMap = { top:"top", middle:"middle", bottom:"bottom" };
+    if (a.horizontal) s.textAlign = hMap[a.horizontal] || "left";
+    if (a.vertical) s.verticalAlign = vMap[a.vertical] || "middle";
+
+    // 只有明确 WrapText=true 才允许换行
+    if (a.wrapText === true){
+      s.whiteSpace = "pre-wrap";
+      // 使用 break-word 防止撑开，但配合宽列宽通常不会触发
+      s.overflowWrap = "break-word"; 
+      s.wordBreak = "break-word";
+    }
+  }
+  const b = cell.border;
+  if (b){
+    if (b.top) s.borderTop = getBorderStyle(b.top);
+    if (b.right) s.borderRight = getBorderStyle(b.right);
+    if (b.bottom) s.borderBottom = getBorderStyle(b.bottom);
+    if (b.left) s.borderLeft = getBorderStyle(b.left);
+  }
+  return s;
+}
+
+/* 辅助：Range & Merges */
+function getUsedRange(ws){
+  if (ws.dimensions && ws.dimensions.top!=null) return { top:ws.dimensions.top, left:ws.dimensions.left, bottom:ws.dimensions.bottom, right:ws.dimensions.right };
+  return { top:1, left:1, bottom:ws.rowCount||1, right:ws.columnCount||1 };
+}
+function getMerges(ws){
+  const ms=[]; if(ws._merges) Object.values(ws._merges).forEach(m=>{ if(m?.model) ms.push({top:m.model.top,left:m.model.left,bottom:m.model.bottom,right:m.model.right}); });
+  return ms;
+}
+function findMerge(ms,r,c){
+  for(const m of ms){ if(r>=m.top&&r<=m.bottom&&c>=m.left&&c<=m.right) return {isMerged:true,isOrigin:r===m.top&&c===m.left,rowSpan:m.bottom-m.top+1,colSpan:m.right-m.left+1,mModel:m}; }
+  return {isMerged:false};
+}
+const BORDER_W={hair:0.5,thin:1,medium:2,thick:3,double:3,dotted:1,dashed:1};
+function pickStrong(b1,b2){
+  if(!b1?.style) return b2; if(!b2?.style) return b1;
+  return (BORDER_W[b2.style]??1)>(BORDER_W[b1.style]??1)?b2:b1;
+}
+function getOuterBorders(ws,m){
+  let t=null,b=null,l=null,r=null;
+  for(let c=m.left;c<=m.right;c++){ t=pickStrong(t,ws.getCell(m.top,c).border?.top); b=pickStrong(b,ws.getCell(m.bottom,c).border?.bottom); }
+  for(let row=m.top;row<=m.bottom;row++){ l=pickStrong(l,ws.getCell(row,m.left).border?.left); r=pickStrong(r,ws.getCell(row,m.right).border?.right); }
+  return { t:t?getBorderStyle(t):"none", r:r?getBorderStyle(r):"none", b:b?getBorderStyle(b):"none", l:l?getBorderStyle(l):"none" };
+}
+
+/* 3. 生成HTML：构建宽大表格 */
+function excelToHTML(ws){
+  const range = getUsedRange(ws);
+  const merges = getMerges(ws);
+
+  const colWidthsPx = [];
+  let totalW = 0;
+  for (let c=range.left; c<=range.right; c++){
+    const col = ws.getColumn(c);
+    const px = excelColWidthToPx(col.width);
+    colWidthsPx.push(px);
+    totalW += px;
+  }
+
+  // 给容器一个固定的总宽度，防止浏览器流式布局导致被压缩
+  let html = `<div class="excel-preview" style="width:${totalW}px"><table><colgroup>`;
+  for (const px of colWidthsPx) html += `<col style="width:${px}px">`;
+  html += `</colgroup>`;
+
+  for (let r=range.top; r<=range.bottom; r++){
+    const row = ws.getRow(r);
+    // 行高存在时才强制，否则自然撑开
+    const trS = row.height ? ` style="height:${pointsToPx(row.height)}px"` : "";
+    html += `<tr${trS}>`;
+
+    for (let c=range.left; c<=range.right; c++){
+      const m = findMerge(merges, r, c);
+      if (m.isMerged && !m.isOrigin) continue;
+
+      const cell = ws.getCell(r, c);
+      const s = getCellStyles(cell);
+
+      if (m.isOrigin){
+        const out = getOuterBorders(ws, m.mModel);
+        s.borderTop=out.t; s.borderRight=out.r; s.borderBottom=out.b; s.borderLeft=out.l;
+      }
+
+      const styleStr = Object.entries(s).map(([k,v])=>`${k.replace(/([A-Z])/g,'-$1').toLowerCase()}:${v}`).join(";");
+      let attrs = `style="${styleStr}"`;
+      if (m.isOrigin){
+        if (m.rowSpan>1) attrs+=` rowspan="${m.rowSpan}"`;
+        if (m.colSpan>1) attrs+=` colspan="${m.colSpan}"`;
+      }
+
+      const txt = (getCellText(cell.value)||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\n/g,"<br>");
+      html += `<td ${attrs}><span class="excel-cell-inner">${txt}</span></td>`;
+    }
+    html += `</tr>`;
+  }
+  html += `</table></div>`;
+  return html;
+}
+
+/* 4. 转PDF：宽大HTML -> 缩小图片 -> 1页PDF */
+async function excelBufferToPDF(excelBuffer, pdfName){
+  const { jsPDF } = window.jspdf;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(excelBuffer);
+  const ws = wb.worksheets[0];
+  if(!ws) return;
+
+  const html = excelToHTML(ws);
+  const container = document.createElement("div");
+  // 容器允许无限宽，不折行
+  container.style.cssText = "position:absolute;left:0;top:0;background:#fff;padding:0;margin:0;width:auto;white-space:nowrap;";
+  container.innerHTML = html;
+  
+  pdfRenderArea.innerHTML = "";
+  pdfRenderArea.appendChild(container);
+
+  if(document.fonts?.ready) await document.fonts.ready;
+  await new Promise(r=>setTimeout(r, 100));
+
+  // 获取实际渲染宽度
+  const renderWidth = container.scrollWidth;
+  const renderHeight = container.scrollHeight;
+
+  const canvas = await html2canvas(container, {
+    scale: 2, // 2倍图足够清晰，且生成较快
+    backgroundColor: "#ffffff",
+    useCORS: true,
+    logging: false,
+    width: renderWidth,
+    height: renderHeight,
+    windowWidth: renderWidth,
+    windowHeight: renderHeight
+  });
+
+  // 纸张逻辑
+  const paperMap = { 9:{w:210,h:297}, 8:{w:297,h:420}, 1:{w:215.9,h:279.4} }; // default A4
+  const ps = ws.pageSetup||{};
+  const pSize = paperMap[ps.paperSize] || paperMap[9];
+  const isLand = ps.orientation === "landscape";
+  const pageW = isLand ? pSize.h : pSize.w;
+  const pageH = isLand ? pSize.w : pSize.h;
+
+  const doc = new jsPDF({
+    orientation: isLand ? "l" : "p",
+    unit: "mm",
+    format: [pageW, pageH]
+  });
+
+  const pxToMm = 0.264583;
+  const imgWmm = (canvas.width / 2) * pxToMm; // scale=2
+  const imgHmm = (canvas.height / 2) * pxToMm;
+
+  const margin = 5;
+  const availW = pageW - margin*2;
+  const availH = pageH - margin*2;
+
+  // 缩放逻辑：将宽大的HTML图片 缩小塞入 A4
+  const scale = Math.min(availW/imgWmm, availH/imgHmm, 1);
+  const finalW = imgWmm * scale;
+  const finalH = imgHmm * scale;
+
+  const x = margin + (availW - finalW)/2;
+  const y = margin + (availH - finalH)/2; // 垂直居中，可改为 margin 靠顶
+
+  doc.addImage(canvas.toDataURL("image/png", 0.9), "PNG", x, y, finalW, finalH, undefined, "FAST");
+  doc.save(pdfName);
+
+  pdfRenderArea.innerHTML = "";
+}
+
+function downloadBlob(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href=url; a.download=name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+/* Event Listeners */
+formatSeg.querySelectorAll("label").forEach(l=>l.addEventListener("click",()=>{
+  formatSeg.querySelectorAll("label").forEach(x=>x.classList.remove("active"));
+  l.classList.add("active"); l.querySelector("input").checked=true;
+}));
+
+uploadZone.onclick=()=>fileInput.click();
+uploadZone.ondragover=e=>{e.preventDefault();uploadZone.classList.add("dragover");};
+uploadZone.ondragleave=()=>uploadZone.classList.remove("dragover");
+uploadZone.ondrop=e=>{e.preventDefault();uploadZone.classList.remove("dragover");if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);};
+fileInput.onchange=()=>{if(fileInput.files[0]) handleFile(fileInput.files[0]);};
+
+async function handleFile(f){
+  workbook=null; placeholderKeys=[]; templateArrayBuffer=null;
+  generateBtn.disabled=true; setProgress(-1);
+  if(!f || !f.name.endsWith(".xlsx")){ setStatus("格式错误","danger"); return; }
+  uploadedFileName = f.name;
+  uploadZone.classList.add("has-file");
+  fileInfo.innerHTML = `<div class="file-pill"><i class="bi bi-file-earmark-excel text-success"></i>${f.name}</div>`;
+  setStatus("解析中...","loading");
+  try{
+    templateArrayBuffer = await f.arrayBuffer();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(templateArrayBuffer);
+    workbook = wb;
+    placeholderKeys = extractPlaceholderKeys();
+    renderForm(placeholderKeys);
+    setStatus(`发现 ${placeholderKeys.length} 个占位符`,"success");
+  }catch(e){ setStatus("解析失败","danger"); }
+}
+
+generateBtn.onclick = async ()=>{
+  if(!templateArrayBuffer) return;
+  const tbody = document.getElementById("batchTbody");
+  const rows = Array.from(tbody.querySelectorAll("tr"));
+  const records = [];
+  rows.forEach((tr,i)=>{
+    const obj={}; let h=false;
+    placeholderKeys.forEach(k=>{
+      const v = tr.querySelector(`input[data-key="${k}"]`)?.value||"";
+      obj[k]=v; if(v) h=true;
+    });
+    if(h) records.push({i:i+1, v:obj});
+  });
+
+  if(!records.length){ setStatus("请填写内容","warning"); return; }
+  const fmt = document.querySelector('input[name="exportFormat"]:checked').value;
+  const fRule = document.getElementById("fileNamePattern").value;
+  const sRule = document.getElementById("sheetNamePattern").value;
+  const baseN = uploadedFileName.replace(/\.xlsx$/i,"");
+
+  generateBtn.disabled=true; setStatus("生成中...","loading"); setProgress(0);
+
+  try{
+    for(let i=0; i<records.length; i++){
+      const {i:idx, v:map} = records[i];
+      setProgress(((i+1)/records.length)*100);
+      
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(templateArrayBuffer);
+      fillPlaceholdersInWorkbook(wb, map);
+
+      if(sRule) {
+        const sn = evalNamePattern(sRule, map, idx).trim();
+        if(sn) wb.worksheets[0].name = sanitizeForSheetName(sn);
+      }
+      let fn = fRule ? evalNamePattern(fRule, map, idx).trim() : "";
+      if(!fn) fn = `${baseN}_${idx}`;
+      fn = sanitizeForFileName(fn);
+
+      const buf = await wb.xlsx.writeBuffer();
+
+      if(fmt==="xlsx" || fmt==="both"){
+        downloadBlob(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}), fn+".xlsx");
+      }
+      if(fmt==="pdf" || fmt==="both"){
+        await excelBufferToPDF(buf, fn+".pdf");
+      }
+      await new Promise(r=>setTimeout(r,100));
+    }
+    setStatus("完成","success"); setTimeout(()=>setProgress(-1),1500);
+  }catch(e){
+    console.error(e);
+    setStatus("错误: "+e.message,"danger");
+  }finally{
+    generateBtn.disabled=false;
+  }
+};
+</script>
+</body>
